@@ -142,6 +142,36 @@
       display: flex;
       justify-content: end;
       align-items: center;
+      gap: 4px;
+    }
+
+    /* Indicateur réseau (EN LIGNE vert / HORS LIGNE rouge) */
+    .net-indicator {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: clamp(8px, 2.4vw, 11px);
+      font-weight: 900;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    .net-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: currentColor;
+      box-shadow: 0 0 6px currentColor;
+      flex: none;
+    }
+
+    .net-on {
+      color: #22c55e;
+    }
+
+    .net-off {
+      color: #dc2626;
     }
 
     .user-name {
@@ -379,20 +409,13 @@
       padding: 8px;
     }
 
+    /* Barre d'outils : titre puis les 4 boutons (Chercher, + Manuel, Actualiser, CSV) sur UNE seule ligne */
     .table-toolbar {
       display: flex;
       flex-direction: column;
       gap: 12px;
       margin-bottom: 16px;
       padding: 0 8px;
-    }
-
-    @media (min-width: 360px) {
-      .table-toolbar {
-        flex-direction: row;
-        justify-content: space-between;
-        align-items: center;
-      }
     }
 
     .toolbar-left {
@@ -404,7 +427,17 @@
     .toolbar-right {
       display: flex;
       gap: 6px;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
+      width: 100%;
+    }
+
+    .toolbar-right .btn-action {
+      flex: 1 1 auto;
+      justify-content: center;
+      white-space: nowrap;
+      min-width: 0;
+      padding: 6px clamp(6px, 2vw, 14px);
+      font-size: clamp(10px, 3.2vw, 13px);
     }
 
     .flux-indicator {
@@ -644,6 +677,16 @@
 
     .btn-delete:hover {
       color: #ef4444;
+    }
+
+    /* Suppression indisponible (hors ligne / serveur injoignable / synchro en attente) */
+    .btn-delete.disabled-del,
+    .btn-delete.disabled-del:hover,
+    .btn-delete.disabled-del:active {
+      color: rgba(239, 68, 68, 0.3);
+      background: none;
+      opacity: 0.35;
+      cursor: not-allowed;
     }
 
     .torch-btn {
@@ -1013,6 +1056,9 @@
         </button>
       </div>
       <div class="header-right">
+        <span id="net-indicator" class="net-indicator net-off" title="Etat de la connexion">
+          <span class="net-dot"></span><span id="net-text">HORS LIGNE</span>
+        </span>
         <button onclick="logoutIdentity()" class="icon-btn text-red">
           <svg class="icon-m" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -1154,7 +1200,7 @@
   </div>
   <script>
     // #############################################################
-    // STELLANTIS MGV - MOTEUR DE SCAN v3.0 (OFFLINE-FIRST)
+    // STELLANTIS MGV - MOTEUR DE SCAN v3.1 (OFFLINE-FIRST)
     //  _localId    = identifiant technique local (jamais envoyé à PostgreSQL)
     //  _supabaseId = id PostgreSQL réel (null tant que non inséré)
     //  Le VIS (code) est une donnée métier : jamais une clé technique.
@@ -1166,6 +1212,9 @@
     const LOGS_KEY = 'SCAN_MGV_APP';
     const PENDING_DELETES_KEY = 'SCAN_MGV_APP_PENDING_DELETES';
     const NET_TIMEOUT_MS = 15000;
+    const PING_TIMEOUT_MS = 6000;
+    const PING_INTERVAL_MS = 20000;
+    const DELETE_BLOCK_MSG = "Suppression indisponible : connexion Internet requise. Veuillez rétablir la connexion et synchroniser les données avant de supprimer.";
 
     // Client Supabase créé à la demande : si la librairie n'est pas (encore) chargée, l'app continue en local.
     let _client = null;
@@ -1184,7 +1233,8 @@
       torchTrack: null, torchActive: false, torchPreferredOn: false,
       logs: [], audioCtx: null, rtChannel: null,
       diag: { decodeCount: 0, decodeTimes: [], errorCount: 0, errors: [], h5qInstances: 0, rafActive: 0, lastDecodeTime: 0, dps: 0, dpsCounter: 0, dpsLastReset: Date.now() },
-      isVisible: true, isOnline: navigator.onLine, currentView: 'scanner', user: null
+      isVisible: true, isOnline: navigator.onLine, currentView: 'scanner', user: null,
+      serverOk: null // accessibilité réelle de Supabase : null = inconnue, true = joignable, false = injoignable
     };
 
     window.onerror = function (msg, url, line) { logError(`JS Error: ${msg} (L${line})`); return true; };
@@ -1380,8 +1430,9 @@
       return validateVISCode(code) ? code : null;
     }
 
-    // Filtre pendant la frappe : les chiffres sont toujours conservés, T/V/S uniquement en 1re position.
-    // Le format complet n'est contrôlé qu'à la validation (cleanAndValidateCode).
+    // Filtre pendant la frappe (fenêtre de saisie manuelle uniquement) : les chiffres sont toujours conservés,
+    // T/V/S uniquement en 1re position. Le format complet n'est contrôlé qu'à la validation (cleanAndValidateCode).
+    // NB : ce filtre n'est PLUS appliqué à la modification d'un code dans le tableau.
     function filterVISChars(value) {
       const src = String(value === null || value === undefined ? '' : value).toUpperCase();
       let out = '';
@@ -1404,35 +1455,15 @@
       }
       return { value: value, pos: Math.min(pos, value.length) };
     }
-    function sanitizeVISField(el) { // <input>
+    function sanitizeVISField(el) { // <input> de la saisie manuelle
       const raw = el.value;
       const r = applyVISFilter(raw, el.selectionStart === null ? raw.length : el.selectionStart);
       if (raw === r.value) return;
       el.value = r.value;
       el.setSelectionRange(r.pos, r.pos);
     }
-    function sanitizeVISEditable(el) { // cellule contenteditable
-      const raw = el.textContent;
-      const sel = window.getSelection();
-      let caret = raw.length;
-      if (sel.rangeCount && el.contains(sel.focusNode)) {
-        const before = document.createRange();
-        before.selectNodeContents(el);
-        before.setEnd(sel.focusNode, sel.focusOffset);
-        caret = before.toString().length;
-      }
-      const r = applyVISFilter(raw, caret);
-      if (raw === r.value) return;
-      el.textContent = r.value;
-      try {
-        const range = document.createRange();
-        if (el.firstChild) range.setStart(el.firstChild, r.pos); else range.setStart(el, 0);
-        range.collapse(true);
-        sel.removeAllRanges(); sel.addRange(range);
-      } catch (e) { }
-    }
 
-    // Collage : code complet ou partiel (/^[TVS]?[0-9]*$/), refusé s'il devait être tronqué ou altéré
+    // Collage dans la saisie manuelle : code complet ou partiel (/^[TVS]?[0-9]*$/), refusé s'il devait être tronqué ou altéré
     function guardVISPaste(e) {
       try {
         const cd = e.clipboardData || window.clipboardData;
@@ -1451,6 +1482,19 @@
         }
         e.preventDefault();
         alert(VIS_FORMAT_MSG);
+        return false;
+      } catch (err) { return true; }
+    }
+
+    // Collage dans une cellule en cours de modification : texte brut, sans espaces ni sauts de ligne.
+    // Aucune validation ici : le format est contrôlé uniquement à la validation finale (updateEntry).
+    function pasteEditPlain(e) {
+      try {
+        const cd = e.clipboardData || window.clipboardData;
+        if (!cd) return true;
+        e.preventDefault();
+        const t = String(cd.getData('text') || '').replace(/\s+/g, '').toUpperCase().slice(0, 20);
+        if (t) document.execCommand('insertText', false, t);
         return false;
       } catch (err) { return true; }
     }
@@ -1610,25 +1654,63 @@
 
     // ==========================================
     // RÉSEAU : appels Supabase protégés (timeout + erreurs réseau normalisées)
+    // Chaque appel met aussi à jour l'état réel d'accessibilité du serveur (AppState.serverOk).
     // ==========================================
     function isNetErr(err) {
       if (!err) return false;
       if (err.isNet) return true;
       return !err.code && /fetch|network|timeout|load failed|abort|offline/i.test(err.message || '');
     }
-    async function netCall(builder) {
+    async function netCall(builder, timeoutMs) {
+      let out;
       try {
         const res = await Promise.race([
           Promise.resolve(builder),
-          new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), NET_TIMEOUT_MS))
+          new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), timeoutMs || NET_TIMEOUT_MS))
         ]);
-        if (res && res.error && isNetErr(res.error)) return { data: null, error: { isNet: true, message: res.error.message } };
-        return res || { data: null, error: { isNet: true, message: 'empty response' } };
+        if (res && res.error && isNetErr(res.error)) out = { data: null, error: { isNet: true, message: res.error.message } };
+        else out = res || { data: null, error: { isNet: true, message: 'empty response' } };
       } catch (e) {
-        return { data: null, error: { isNet: true, message: e.message } };
+        out = { data: null, error: { isNet: true, message: e.message } };
       }
+      AppState.serverOk = !(out.error && out.error.isNet);
+      updateNetUI();
+      return out;
     }
     function canTry() { return navigator.onLine && !!getClient(); }
+
+    // Vérification réelle de l'accessibilité de Supabase (requête minimale)
+    async function checkServer() {
+      const client = getClient();
+      if (!navigator.onLine || !client) { AppState.serverOk = false; updateNetUI(); return false; }
+      const r = await netCall(client.from(TABLE).select('id').limit(1), PING_TIMEOUT_MS);
+      return !(r.error && isNetErr(r.error));
+    }
+
+    // Opérations locales en attente de synchronisation (hors anciennes lignes à code hors format sans id serveur, qui ne partiront jamais)
+    function pendingOpsCount() {
+      return AppState.logs.filter(l => !l.synced && (l._supabaseId || validateVISCode(l.code))).length
+        + getPendingDeletes().length + _inFlight.size;
+    }
+    // Suppression autorisée seulement si : Internet + Supabase réellement joignable + plus rien en attente
+    function deleteAllowed() {
+      return navigator.onLine && AppState.serverOk === true && pendingOpsCount() === 0;
+    }
+
+    // Indicateur EN LIGNE / HORS LIGNE + état des boutons de suppression
+    function updateNetUI() {
+      const on = navigator.onLine && AppState.serverOk !== false;
+      const ind = document.getElementById('net-indicator');
+      const txt = document.getElementById('net-text');
+      if (ind) { ind.classList.toggle('net-on', on); ind.classList.toggle('net-off', !on); }
+      if (txt) txt.textContent = on ? 'EN LIGNE' : 'HORS LIGNE';
+      const allowed = deleteAllowed();
+      document.querySelectorAll('.btn-delete').forEach(b => {
+        b.classList.toggle('disabled-del', !allowed);
+        b.setAttribute('aria-disabled', allowed ? 'false' : 'true');
+        b.title = allowed ? '' : 'Suppression indisponible';
+      });
+    }
 
     // ==========================================
     // STOCKAGE LOCAL (localStorage, clé inchangée : SCAN_MGV_APP)
@@ -1673,6 +1755,8 @@
       catch (e) { logError('Stockage local: ' + e.message); }
     }
 
+    // File de suppressions : conservée uniquement pour vider d'éventuelles anciennes suppressions déjà en attente.
+    // Plus aucune suppression n'y est ajoutée (les suppressions hors ligne sont désormais interdites).
     function getPendingDeletes() {
       try {
         const raw = JSON.parse(localStorage.getItem(PENDING_DELETES_KEY) || '[]');
@@ -1764,6 +1848,19 @@
       requestSync();
     }
 
+    // Modification d'un champ. Pendant la frappe, AUCUNE validation/filtrage/envoi : tout se passe ici,
+    // à la validation finale (Entrée ou sortie du champ). Un code invalide garde le champ ouvert.
+    let _codeAlertOpen = false;
+    function focusEnd(el) {
+      try {
+        el.focus();
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        range.collapse(false);
+        const sel = window.getSelection();
+        sel.removeAllRanges(); sel.addRange(range);
+      } catch (e) { }
+    }
     async function updateEntry(localId, field, val, el) {
       const l = AppState.logs.find(x => x._localId === localId);
       if (!l) return;
@@ -1772,7 +1869,16 @@
         // Code inchangé (y compris ancien enregistrement hors format) : rien à valider ni à enregistrer
         if (newVal === (l.code || '')) { if (el) el.innerText = newVal; return; }
         const valid = cleanAndValidateCode(newVal);
-        if (!valid) { alert(VIS_FORMAT_MSG); renderTable(); return; }
+        if (!valid) {
+          // Refus : la valeur originale reste enregistrée, le champ reste ouvert avec le texte saisi pour correction
+          if (_codeAlertOpen) return;
+          _codeAlertOpen = true;
+          if (el) el.innerText = newVal;
+          alert(VIS_FORMAT_MSG + "\nCorrigez le code puis validez (Entrée). Echap : annuler.");
+          _codeAlertOpen = false;
+          if (el) setTimeout(() => focusEnd(el), 0);
+          return;
+        }
         newVal = valid;
       }
       if (el) el.innerText = newVal;
@@ -1784,22 +1890,59 @@
       requestSync();
     }
 
+    // Suppression sécurisée : jamais hors ligne, jamais sans serveur joignable, jamais avec des opérations en attente.
+    // La ligne n'est retirée qu'après confirmation de Supabase.
+    let _deleteBusy = false;
+    const _deleting = new Set();
     async function deleteEntry(localId) {
-      if (!confirm("Supprimer l'entrée ?")) return;
-      const user = getUser() || { id: 'TEMP' };
-      const entry = AppState.logs.find(l => l._localId === localId);
-      if (!entry) return;
-      console.log(`[DELETE] _localId = ${localId} | _supabaseId = ${entry._supabaseId} | LOCAL = supprimé`);
+      if (_deleteBusy || _deleting.has(localId)) return; // pas de double suppression
+      if (!navigator.onLine) { alert(DELETE_BLOCK_MSG); updateNetUI(); return; }
+      _deleteBusy = true; _deleting.add(localId);
+      try {
+        if (!AppState.logs.some(l => l._localId === localId)) return;
 
-      AppState.logs = AppState.logs.filter(l => l._localId !== localId);
-      saveLogs();
-      renderTable();
+        // 1+2. Internet + accessibilité réelle de Supabase, vérifiés à l'instant du clic
+        if (!(await checkServer())) { alert(DELETE_BLOCK_MSG); return; }
 
-      const sid = entry._supabaseId || entry._legacyId || null;
-      // On garde une trace de suppression si la ligne existe (ou peut exister) côté serveur, ou si son INSERT est en cours
-      if (sid || _inFlight.has(localId)) {
-        queuePendingDelete(localId, sid, user.id);
-        requestSync();
+        // 3. Plus aucune opération locale en attente (on tente d'abord de vider la file via la synchro existante)
+        if (pendingOpsCount() > 0) {
+          await requestSync(false);
+          if (!navigator.onLine || AppState.serverOk !== true || pendingOpsCount() > 0) { alert(DELETE_BLOCK_MSG); return; }
+        }
+
+        if (!confirm("Supprimer l'entrée ?")) return;
+
+        // Revérification après la confirmation (le réseau ou les données ont pu changer)
+        if (!navigator.onLine || !(await checkServer()) || pendingOpsCount() > 0) { alert(DELETE_BLOCK_MSG); return; }
+
+        const entry = AppState.logs.find(l => l._localId === localId);
+        if (!entry) return;
+        const user = getUser() || { id: 'TEMP' };
+        const sid = entry._supabaseId;
+        const client = getClient();
+
+        if (sid) {
+          // L'enregistrement existe-t-il encore côté serveur ?
+          const chk = await netCall(client.from(TABLE).select('id,is_deleted').eq('id', sid).maybeSingle());
+          if (chk.error) { alert(isNetErr(chk.error) ? DELETE_BLOCK_MSG : "Erreur serveur : suppression non effectuée."); if (!isNetErr(chk.error)) logError('Delete check: ' + chk.error.message); return; }
+          if (!chk.data) { alert("Enregistrement introuvable sur le serveur : suppression non effectuée. Actualisez les données."); requestSync(true); return; }
+          if (!chk.data.is_deleted) {
+            const upd = await netCall(client.from(TABLE).update({ is_deleted: true, deleted_at: new Date().toISOString(), deleted_by: user.id }).eq('id', sid).select('id'));
+            if (upd.error || !upd.data || upd.data.length === 0) {
+              alert(upd.error && isNetErr(upd.error) ? DELETE_BLOCK_MSG : "Erreur serveur : suppression non effectuée, les données sont conservées.");
+              if (upd.error && !isNetErr(upd.error)) logError('Soft delete: ' + upd.error.message);
+              return;
+            }
+            console.log(`[DELETE] confirmé par Supabase _supabaseId = ${sid}`);
+          }
+        }
+        // Confirmation obtenue (ou ligne purement locale, jamais envoyée) : on retire de l'affichage local
+        AppState.logs = AppState.logs.filter(l => l._localId !== localId);
+        saveLogs();
+        renderTable();
+      } finally {
+        _deleting.delete(localId); _deleteBusy = false;
+        updateNetUI();
       }
     }
 
@@ -2022,19 +2165,28 @@
 
     // ==========================================
     // EVENTS RÉSEAU
+    // Retour réseau : vérifier Supabase -> synchroniser -> (updateNetUI via refreshUI) réactiver les suppressions
+    // seulement si le serveur est joignable ET qu'il ne reste aucune opération en attente.
     // ==========================================
-    window.addEventListener('online', () => {
+    window.addEventListener('online', async () => {
       AppState.isOnline = true;
+      AppState.serverOk = null; // inconnu tant que non vérifié : suppressions toujours bloquées
+      updateNetUI();
       updateDebugPanel();
       console.log('[NETWORK] Connexion rétablie.');
+      await checkServer();
       ensureRealtime();
       requestSync(true);
     });
     window.addEventListener('offline', () => {
       AppState.isOnline = false;
+      AppState.serverOk = false;
+      updateNetUI();
       updateDebugPanel();
       console.log('[NETWORK] Mode hors-ligne.');
     });
+    // Vérification périodique légère de l'accessibilité réelle de Supabase (indicateur + suppressions)
+    setInterval(() => { if (!document.hidden && getUser()) checkServer(); }, PING_INTERVAL_MS);
 
     // ==========================================
     // AFFICHAGE
@@ -2061,16 +2213,18 @@
       });
       const titleEl = document.getElementById('flux-title');
       if (titleEl) titleEl.innerText = `Flux (${AppState.logs.length})`;
+      updateNetUI();
     }
 
     function rowHtml(log, opts) {
       const id = escapeHtml(log._localId);
       const rowAttr = opts.style ? `style="${opts.style}"` : `class="${log.synced ? 'sync-row' : ''}"`;
+      const delOk = deleteAllowed();
       return `
         <tr id="row-${id}" ${rowAttr}>
             <td class="cell-op">${escapeHtml(log.op)}${log.equipe_id ? '/' + escapeHtml(log.equipe_id) : ''}</td>
             <td class="cell-code">
-                <div class="editable-cell text-primary code-text" contenteditable="true" oninput="sanitizeVISEditable(this)" onpaste="return guardVISPaste(event)" onkeydown="if(event.key === 'Enter'){ event.preventDefault(); this.blur(); }" autocapitalize="characters" autocorrect="off" spellcheck="false" onblur="updateEntry('${id}', 'code', this.innerText, this)">${escapeHtml(log.code)}</div>
+                <div class="editable-cell text-primary code-text" contenteditable="true" onfocus="this.dataset.orig = this.innerText" onpaste="return pasteEditPlain(event)" onkeydown="if(event.key === 'Enter'){ event.preventDefault(); this.blur(); } else if(event.key === 'Escape'){ this.innerText = this.dataset.orig || ''; this.blur(); }" autocapitalize="characters" autocorrect="off" spellcheck="false" onblur="updateEntry('${id}', 'code', this.innerText, this)">${escapeHtml(log.code)}</div>
             </td>
             <td class="cell-zone">
                 <div class="editable-cell text-white zone-text zone-input" contenteditable="true" onblur="validateAndSendZone('${id}', this.innerText, this)" onkeypress="if(event.key === 'Enter'){ event.preventDefault(); this.blur(); }">${escapeHtml(log.zone)}</div>
@@ -2080,7 +2234,7 @@
                 <div id="st-${id}">${statusHtml(log, opts.check)}</div>
             </td>
             <td class="cell-delete">
-                <button onclick="deleteEntry('${id}')" class="btn-delete">&times;</button>
+                <button onclick="deleteEntry('${id}')" oncontextmenu="return false" class="btn-delete${delOk ? '' : ' disabled-del'}" aria-disabled="${delOk ? 'false' : 'true'}">&times;</button>
             </td>
         </tr>`;
     }
@@ -2091,6 +2245,7 @@
       const historyBody = document.getElementById('history-body');
       if (!historyBody) return;
       historyBody.innerHTML = AppState.logs.map(log => rowHtml(log, { check: true })).join('');
+      updateNetUI();
     }
 
     function filtrerEnTempsReel(query) {
@@ -2166,7 +2321,7 @@
       } else {
         if (AppState.currentView === 'scanner') setTimeout(() => startNativeCamera(), 300);
         purgeAuto();
-        if (navigator.onLine && getUser()) { ensureRealtime(); requestSync(false); }
+        if (navigator.onLine && getUser()) { checkServer(); ensureRealtime(); requestSync(false); }
       }
     });
 
@@ -2194,6 +2349,8 @@
 
       const user = getUser();
       AppState.user = user;
+      if (!navigator.onLine) AppState.serverOk = false;
+      updateNetUI();
       if (user) {
         document.getElementById('identity-screen').classList.add('hidden');
         document.getElementById('display-name').innerText = (user.prenom || '') + " " + (user.nom || '');
@@ -2201,7 +2358,7 @@
         renderTable();      // affichage immédiat depuis le stockage local (marche hors ligne)
         startNativeCamera();
         if (navigator.onLine) {
-          waitFor(() => !!getClient(), 5000).then(() => { ensureRealtime(); requestSync(true); });
+          waitFor(() => !!getClient(), 5000).then(async () => { await checkServer(); ensureRealtime(); requestSync(true); });
         }
       }
       // Sans utilisateur enregistré : l'écran de connexion reste affiché (connexion hors ligne via le cache des comptes déjà validés en ligne)

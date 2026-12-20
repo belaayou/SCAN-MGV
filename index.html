@@ -1332,10 +1332,10 @@
         AppState.decoderInstance = new Html5Qrcode("webcam");
         AppState.diag.h5qInstances = 1;
         const config = {
-          fps: 15,
-          qrbox: (width, height) => { return { width: width * 0.85, height: 340 }; },
-          aspectRatio: 1.777778
-        };
+  fps: 15,
+  qrbox: (width, height) => { return { width: Math.floor(width * 0.98), height: 340 }; },
+  aspectRatio: 1.777778
+};
         await AppState.decoderInstance.start(
           { facingMode: 'environment' }, config,
           (decodedText) => { onBarcodeDetected(decodedText); },

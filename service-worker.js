@@ -3,7 +3,7 @@
 // Rôle : rendre l'APPLICATION (coque + librairies) disponible sans réseau.
 // Ne touche JAMAIS à Supabase (REST, Auth, Realtime) : aucune donnée métier en cache.
 // =====================================================================
-const CACHE_NAME = 'scan-mgv-app-v21';        // <- incrémenter (v2, v3...) à chaque publication
+const CACHE_NAME = 'scan-mgv-app-v22';        // <- incrémenter (v2, v3...) à chaque publication
 const RUNTIME_CACHE = 'scan-mgv-runtime-v1'; // polices Google + copies CDN
 const OWN_CACHES = [CACHE_NAME, RUNTIME_CACHE];
 
@@ -79,7 +79,7 @@ function withTimeout(promise, ms) {
 
 async function putIfOk(cacheName, req, res) {
   if (res && res.status === 200 && (res.type === 'basic' || res.type === 'cors')) {
-    try { const c = await caches.open(cacheName); await c.put(req, res.clone()); } catch (e) {}
+    try { const c = await caches.open(cacheName); await c.put(req, res.clone()); } catch (e) { }
   }
   return res;
 }
@@ -92,7 +92,7 @@ async function handleNavigate(req) {
     return net;
   } catch (e) {
     const cached = (await caches.match(abs('./index.html'), { ignoreSearch: true }))
-                || (await caches.match(abs('./'), { ignoreSearch: true }));
+      || (await caches.match(abs('./'), { ignoreSearch: true }));
     return cached || new Response('Hors ligne : ouvrez l\'application une fois avec Internet.',
       { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
   }
@@ -111,7 +111,7 @@ async function staleWhileRevalidate(req, cacheName) {
   const cache = await caches.open(cacheName);
   const hit = await cache.match(req);
   const update = fetch(req).then((res) => putIfOk(cacheName, req, res)).catch(() => null);
-  if (hit) { update.catch(() => {}); return hit; }
+  if (hit) { update.catch(() => { }); return hit; }
   const net = await update;
   return net || new Response('', { status: 504 });
 }
@@ -123,11 +123,11 @@ async function handleVendor(req, url) {
   try {
     const r = await fetch(req);
     if (r && r.ok && !/text\/html/i.test(r.headers.get('content-type') || '')) return await putIfOk(CACHE_NAME, req, r);
-  } catch (e) {}
+  } catch (e) { }
   const name = Object.keys(VENDOR).find((k) => url.pathname.endsWith('/' + k));
   if (name) {
     try { const r = await fetch(VENDOR[name], { mode: 'cors' }); if (r && r.ok) return await putIfOk(CACHE_NAME, req, r); }
-    catch (e) {}
+    catch (e) { }
   }
   return new Response('', { status: 504 });
 }

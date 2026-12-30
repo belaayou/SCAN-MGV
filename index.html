@@ -1438,9 +1438,9 @@
     // VALIDATION VIS (fonction UNIQUE : scanner, saisie manuelle, modification)
     // ==========================================
     // Format VIS unique : T, V, S, P, R, M ou N + 7 chiffres (8 caractères)
-    const VIS_REGEX = /^[TVSPRMN][0-9]{7}$/;
+      const VIS_REGEX = /^[TVSPRMN][0-9]{7}$/;
     const VIS_FORMAT_MSG = "Format invalide !\nT, V, S, P, R, M ou N + 7 chiffres (ex : T5103421)";
-
+    
     function validateVISCode(value) {
       if (value === null || value === undefined) return false;
       const code = String(value).trim().toUpperCase();

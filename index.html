@@ -1169,7 +1169,7 @@
         <h3 class="modal-title">SAISIE MANUELLE VIS</h3>
         <div class="modal-input-container">
           <input type="text" id="input-vis" class="modal-input" placeholder="EX: T5103421" maxlength="8"
-            pattern="[TVStvs][0-9]{7}" title="T, V ou S + 7 chiffres (ex : T5103421)" oninput="sanitizeVISField(this)"
+            pattern="[TVSPRMNtvsprmn][0-9]{7}" title="T, V, S, P, R, M ou N + 7 chiffres (ex : T5103421)" oninput="sanitizeVISField(this)"
             onpaste="return guardVISPaste(event)" autocapitalize="characters" autocomplete="off" spellcheck="false">
         </div>
         <div class="modal-footer">
@@ -1425,9 +1425,9 @@
     // ==========================================
     // VALIDATION VIS (fonction UNIQUE : scanner, saisie manuelle, modification)
     // ==========================================
-    // Format VIS unique : T, V ou S + 7 chiffres (8 caractères)
-    const VIS_REGEX = /^[TVS][0-9]{7}$/;
-    const VIS_FORMAT_MSG = "Format invalide !\nT, V ou S + 7 chiffres (ex : T5103421)";
+    // Format VIS unique : T, V, S, P, R, M ou N + 7 chiffres (8 caractères)
+    const VIS_REGEX = /^[TVSPRMN][0-9]{7}$/;
+    const VIS_FORMAT_MSG = "Format invalide !\nT, V, S, P, R, M ou N + 7 chiffres (ex : T5103421)";
 
     function validateVISCode(value) {
       if (value === null || value === undefined) return false;
@@ -1449,7 +1449,7 @@
       const src = String(value === null || value === undefined ? '' : value).toUpperCase();
       let out = '';
       for (const ch of src) {
-        if (/[0-9]/.test(ch) || (out.length === 0 && /[TVS]/.test(ch))) out += ch;
+        if (/[0-9]/.test(ch) || (out.length === 0 && /[TVSPRMN]/.test(ch))) out += ch;
       }
       return out;
     }
@@ -1475,7 +1475,7 @@
       el.setSelectionRange(r.pos, r.pos);
     }
 
-    // Collage dans la saisie manuelle : code complet ou partiel (/^[TVS]?[0-9]*$/), refusé s'il devait être tronqué ou altéré
+    // Collage dans la saisie manuelle : code complet ou partiel (/^[TVSPRMN]?[0-9]*$/), refusé s'il devait être tronqué ou altéré
     function guardVISPaste(e) {
       try {
         const cd = e.clipboardData || window.clipboardData;
@@ -1486,7 +1486,7 @@
         const isInput = el.tagName === 'INPUT';
         const current = isInput ? el.value : el.textContent;
         const selected = isInput ? el.selectionEnd - el.selectionStart : String(window.getSelection()).length;
-        if (/^[TVS]?[0-9]*$/.test(t) && current.length - selected + t.length <= 8) {
+        if (/^[TVSPRMN]?[0-9]*$/.test(t) && current.length - selected + t.length <= 8) {
           if (source === source.trim()) return true;
           e.preventDefault(); // espaces extérieurs retirés avant insertion (sinon maxlength tronque le code)
           document.execCommand('insertText', false, t);

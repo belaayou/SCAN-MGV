@@ -6,7 +6,8 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0, viewport-fit=cover"
+  <meta
+    content="width=device-width, initial-scale=1.0, minimum-scale=1, maximum-scale=1.0, user-scalable=0, viewport-fit=cover"
     name="viewport" />
   <title>STELLANTIS MGV</title>
   <link
@@ -1008,14 +1009,67 @@
     }
   </style>
   <!-- PWA : zoom de page désactivé (le zoom caméra du scanner n'est pas concerné) -->
-  <style>* { touch-action: pan-x pan-y; }</style>
+  <style>
+    * {
+      touch-action: pan-x pan-y;
+    }
+  </style>
   <script>
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (t) {
       document.addEventListener(t, function (e) { e.preventDefault(); }, { passive: false });
     });
+    document.addEventListener('touchstart', function (e) {
+      if (e.touches.length > 1) e.preventDefault();
+    }, { passive: false, capture: true });
+    document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { passive: false });
     document.addEventListener('touchmove', function (e) {
       if (e.touches.length > 1) e.preventDefault();
     }, { passive: false });
+  </script>
+  <!-- PWA : fenêtre d'installation à l'ouverture du lien -->
+  <script>
+    (function () {
+      if (window.matchMedia('(display-mode: standalone)').matches || navigator.standalone) return;
+      var ua = navigator.userAgent, evt = null, box, txt, btn, closed = false;
+      var ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+      function hide() { closed = true; if (box) box.remove(); }
+      function show(message, canInstall) {
+        if (closed || !document.body) return;
+        if (!box) {
+          box = document.createElement('div');
+          box.id = 'pwa-install';
+          box.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));max-width:360px;margin:auto;z-index:100000;background:#18181b;border:2px solid #eaea00;border-radius:20px;padding:16px;color:#fff;text-align:center;font:700 14px/1.5 Inter,sans-serif';
+          txt = document.createElement('div');
+          btn = document.createElement('button');
+          var later = document.createElement('button');
+          var css = 'width:100%;border:none;border-radius:12px;padding:14px;margin-top:10px;font:900 14px Inter,sans-serif;';
+          btn.style.cssText = css + 'background:#eaea00;color:#000';
+          later.style.cssText = css + 'background:#27272a;color:#a1a1aa';
+          btn.textContent = 'INSTALLER';
+          later.textContent = 'PLUS TARD';
+          btn.onclick = function () { if (evt) { evt.prompt(); evt = null; hide(); } };
+          later.onclick = hide;
+          box.append(txt, btn, later);
+          document.body.appendChild(box);
+        }
+        txt.textContent = message;
+        btn.style.display = canInstall ? '' : 'none';
+      }
+      function firstTap() {
+        document.removeEventListener('click', firstTap, true);
+        if (evt) { evt.prompt(); evt = null; hide(); }
+      }
+      function ready() { if (evt) { if (box) box.remove(); closed = true; document.addEventListener('click', firstTap, true); } }
+      window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); evt = e; closed = false; ready(); });
+      window.addEventListener('appinstalled', hide);
+      window.addEventListener('load', function () {
+        if (evt) return ready();
+        if (ios) show('Pour installer : ouvrez ce lien dans Safari, touchez Partager, puis « Sur l\u2019écran d\u2019accueil ».', false);
+        else if (/Android/.test(ua)) setTimeout(function () {
+          if (!evt) show('Pour installer : ouvrez ce lien dans Chrome, menu \u22ee, puis « Installer l\u2019application ». Déjà installée ? Ouvrez-la depuis l\u2019écran d\u2019accueil.', false);
+        }, 4000);
+      });
+    })();
   </script>
 </head>
 
@@ -1166,24 +1220,13 @@
   <div id="modal-saisie" class="modal-backdrop hidden">
     <div class="modal-content">
       <div class="modal-body">
-       <h3 class="modal-title">SAISIE MANUELLE VIS</h3>
-
-<div class="modal-input-container">
-  <input
-    type="text"
-    id="input-vis"
-    class="modal-input"
-    placeholder="EX: T5103421"
-    maxlength="8"
-    pattern="[TVSPRMN][0-9]{7}"
-    title="1 lettre (T, V, S, P, R, M ou N) + 7 chiffres"
-    oninput="sanitizeVISField(this)"
-    onpaste="return guardVISPaste(event)"
-    autocapitalize="characters"
-    autocomplete="off"
-    spellcheck="false"
-  >
-</div>
+        <h3 class="modal-title">SAISIE MANUELLE VIS</h3>
+        <div class="modal-input-container">
+          <input type="text" id="input-vis" class="modal-input" placeholder="EX: T5103421" maxlength="8"
+            pattern="[TVSPRMNtvsprmn][0-9]{7}" title="T, V, S, P, R, M ou N + 7 chiffres (ex : T5103421)"
+            oninput="sanitizeVISField(this)" onpaste="return guardVISPaste(event)" autocapitalize="characters"
+            autocomplete="off" spellcheck="false">
+        </div>
         <div class="modal-footer">
           <button onclick="fermerSaisie()" class="btn-modal-cancel">Annuler</button>
           <button onclick="validerSaisie()" class="btn-modal-confirm">Valider</button>
@@ -1356,10 +1399,10 @@
         AppState.decoderInstance = new Html5Qrcode("webcam");
         AppState.diag.h5qInstances = 1;
         const config = {
-  fps: 15,
-  qrbox: (width, height) => { return { width: Math.floor(width * 0.98), height: 340 }; },
-  aspectRatio: 1.777778
-};
+          fps: 15,
+          qrbox: (width, height) => { return { width: Math.floor(width * 0.98), height: 340 }; },
+          aspectRatio: 1.777778
+        };
         await AppState.decoderInstance.start(
           { facingMode: 'environment' }, config,
           (decodedText) => { onBarcodeDetected(decodedText); },
@@ -1438,9 +1481,9 @@
     // VALIDATION VIS (fonction UNIQUE : scanner, saisie manuelle, modification)
     // ==========================================
     // Format VIS unique : T, V, S, P, R, M ou N + 7 chiffres (8 caractères)
-      const VIS_REGEX = /^[TVSPRMN][0-9]{7}$/;
+    const VIS_REGEX = /^[TVSPRMN][0-9]{7}$/;
     const VIS_FORMAT_MSG = "Format invalide !\nT, V, S, P, R, M ou N + 7 chiffres (ex : T5103421)";
-    
+
     function validateVISCode(value) {
       if (value === null || value === undefined) return false;
       const code = String(value).trim().toUpperCase();
@@ -1455,7 +1498,7 @@
     }
 
     // Filtre pendant la frappe (fenêtre de saisie manuelle uniquement) : les chiffres sont toujours conservés,
-    // T/V/S uniquement en 1re position. Le format complet n'est contrôlé qu'à la validation (cleanAndValidateCode).
+    // T/V/S/P/R/M/N uniquement en 1re position. Le format complet n'est contrôlé qu'à la validation (cleanAndValidateCode).
     // NB : ce filtre n'est PLUS appliqué à la modification d'un code dans le tableau.
     function filterVISChars(value) {
       const src = String(value === null || value === undefined ? '' : value).toUpperCase();

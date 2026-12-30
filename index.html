@@ -1166,12 +1166,24 @@
   <div id="modal-saisie" class="modal-backdrop hidden">
     <div class="modal-content">
       <div class="modal-body">
-        <h3 class="modal-title">SAISIE MANUELLE VIS</h3>
-        <div class="modal-input-container">
-          <input type="text" id="input-vis" class="modal-input" placeholder="EX: T5103421" maxlength="8"
-            pattern="[TVSPRMNtvsprmn][0-9]{7}" title="T, V, S, P, R, M ou N + 7 chiffres (ex : T5103421)" oninput="sanitizeVISField(this)"
-            onpaste="return guardVISPaste(event)" autocapitalize="characters" autocomplete="off" spellcheck="false">
-        </div>
+       <h3 class="modal-title">SAISIE MANUELLE VIS</h3>
+
+<div class="modal-input-container">
+  <input
+    type="text"
+    id="input-vis"
+    class="modal-input"
+    placeholder="EX: T5103421"
+    maxlength="8"
+    pattern="[TVSPRMN][0-9]{7}"
+    title="1 lettre (T, V, S, P, R, M ou N) + 7 chiffres"
+    oninput="sanitizeVISField(this)"
+    onpaste="return guardVISPaste(event)"
+    autocapitalize="characters"
+    autocomplete="off"
+    spellcheck="false"
+  >
+</div>
         <div class="modal-footer">
           <button onclick="fermerSaisie()" class="btn-modal-cancel">Annuler</button>
           <button onclick="validerSaisie()" class="btn-modal-confirm">Valider</button>

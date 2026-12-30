@@ -1530,7 +1530,7 @@
       el.setSelectionRange(r.pos, r.pos);
     }
 
-    // Collage dans la saisie manuelle : code complet ou partiel (/^[TVSPRMN]?[0-9]*$/), refusé s'il devait être tronqué ou altéré
+    // Collage dans la saisie manuelle : code complet ou partiel (/^[TVSPRM]?[0-9]*$/), refusé s'il devait être tronqué ou altéré
     function guardVISPaste(e) {
       try {
         const cd = e.clipboardData || window.clipboardData;
